@@ -10,17 +10,19 @@ pub mod auto_exposure;
 pub mod bloom;
 pub mod dof;
 pub mod effect_stack;
+pub mod light_shafts;
 pub mod motion_blur;
 pub mod msaa_writeback;
 
 use crate::{
     bloom::BloomPlugin, dof::DepthOfFieldPlugin, effect_stack::EffectStackPlugin,
-    motion_blur::MotionBlurPlugin, msaa_writeback::MsaaWritebackPlugin,
+    light_shafts::LightShaftsPlugin, motion_blur::MotionBlurPlugin,
+    msaa_writeback::MsaaWritebackPlugin,
 };
 use bevy_app::{App, Plugin};
 use bevy_shader::load_shader_library;
 
-/// Adds bloom, motion blur, depth of field, and chromatic aberration support.
+/// Adds bloom, light shafts, motion blur, depth of field, and chromatic aberration support.
 #[derive(Default)]
 pub struct PostProcessPlugin;
 
@@ -34,6 +36,7 @@ impl Plugin for PostProcessPlugin {
             MotionBlurPlugin,
             DepthOfFieldPlugin,
             EffectStackPlugin,
+            LightShaftsPlugin,
         ));
     }
 }
