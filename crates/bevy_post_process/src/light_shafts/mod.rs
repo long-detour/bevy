@@ -59,7 +59,7 @@ const LIGHT_SHAFTS_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 /// # use bevy_math::Vec3;
 /// let shafts = LightShafts {
 ///     direction_to_light: Vec3::new(0.5, 0.3, -0.8),
-///     intensity: 0.8,
+///     intensity: 1.0,
 ///     ..Default::default()
 /// };
 /// ```
@@ -71,7 +71,7 @@ pub struct LightShafts {
     ///
     /// For a `DirectionalLight` that's the opposite of where it shines: `transform.back()`.
     pub direction_to_light: Vec3,
-    /// How strong the shafts are. 0.0 turns the effect off, at no cost. The default is 0.5.
+    /// How strong the shafts are. 0.0 turns the effect off, at no cost. The default is 1.5.
     pub intensity: f32,
     /// Multiplies the color of the shafts, which otherwise is that of the light's surroundings in
     /// the picture. The default is white.
@@ -81,12 +81,14 @@ pub struct LightShafts {
     /// The default is 1.0.
     pub threshold: f32,
     /// The most brightness above the threshold that counts, so that the light's own small disc
-    /// doesn't drown out the sky around it. The default is 2.0.
+    /// doesn't drown out the sky around it. The default is 1.0.
     pub max_brightness: f32,
-    /// How far from the light the picture makes shafts, in heights of the view. The default is 0.5.
+    /// How far from the light the picture makes shafts, in heights of the view.
+    /// The default is 1.0.
     pub source_radius: f32,
     /// How far the shafts reach: the part of the way from each pixel to the light that is searched
-    /// for brightness, from 0.0 to 0.99. The default is 0.9.
+    /// for brightness, from 0.0 to 0.99. The default is 0.7.
+    /// Shorter gives more distinct shafts, longer gives softer ones.
     pub length: f32,
     /// The height in pixels at which shafts are worked out, or the view's if that's smaller.
     /// Lower is faster and softer. The default is 270.
@@ -97,12 +99,12 @@ impl Default for LightShafts {
     fn default() -> Self {
         Self {
             direction_to_light: Vec3::Y,
-            intensity: 0.5,
+            intensity: 1.5,
             tint: Color::WHITE,
             threshold: 1.0,
-            max_brightness: 2.0,
-            source_radius: 0.5,
-            length: 0.9,
+            max_brightness: 1.0,
+            source_radius: 1.0,
+            length: 0.7,
             resolution: 270,
         }
     }
@@ -284,6 +286,7 @@ fn init_light_shafts_pipeline(
                 texture_2d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
                 uniform_buffer::<LightShaftsUniforms>(true),
+                texture_2d(TextureSampleType::Float { filterable: true }),
             ),
         ),
     );
@@ -315,21 +318,9 @@ impl SpecializedRenderPipeline for LightShaftsPipeline {
                 ("light_shafts_composite_pipeline", "composite")
             }
         };
-        let (format, blend) = match key {
-            LightShaftsPipelineKey::Composite(format) => {
-                let add = |src_factor| BlendComponent {
-                    src_factor,
-                    dst_factor: BlendFactor::One,
-                    operation: BlendOperation::Add,
-                };
-                // Adds the color and leaves the alpha alone.
-                let blend = BlendState {
-                    color: add(BlendFactor::One),
-                    alpha: add(BlendFactor::Zero),
-                };
-                (format, Some(blend))
-            }
-            _ => (LIGHT_SHAFTS_TEXTURE_FORMAT, None),
+        let format = match key {
+            LightShaftsPipelineKey::Composite(format) => format,
+            _ => LIGHT_SHAFTS_TEXTURE_FORMAT,
         };
         RenderPipelineDescriptor {
             label: Some(label.into()),
@@ -340,7 +331,7 @@ impl SpecializedRenderPipeline for LightShaftsPipeline {
                 entry_point: Some(entry_point.into()),
                 targets: vec![Some(ColorTargetState {
                     format,
-                    blend,
+                    blend: None,
                     write_mask: ColorWrites::ALL,
                 })],
                 ..default()
@@ -411,7 +402,6 @@ fn prepare_light_shafts_textures(
 
 fn light_shafts(
     view: ViewQuery<(
-        &ExtractedCamera,
         &ViewTarget,
         &LightShaftsTextures,
         &LightShaftsPipelineIds,
@@ -422,7 +412,7 @@ fn light_shafts(
     uniforms: Res<ComponentUniforms<LightShaftsUniforms>>,
     mut ctx: RenderContext,
 ) {
-    let (camera, target, textures, ids, uniform_index) = view.into_inner();
+    let (target, textures, ids, uniform_index) = view.into_inner();
 
     let (Some(uniforms), Some(mask), Some(blur_fine), Some(blur_coarse), Some(composite)) = (
         uniforms.binding(),
@@ -435,14 +425,20 @@ fn light_shafts(
     };
 
     let layout = pipeline_cache.get_bind_group_layout(&pipeline.layout);
+    let picture = target.post_process_write();
     let bind_group = |device: &RenderDevice, input: &TextureView| {
         device.create_bind_group(
             "light_shafts_bind_group",
             &layout,
-            &BindGroupEntries::sequential((input, &pipeline.sampler, uniforms.clone())),
+            &BindGroupEntries::sequential((
+                input,
+                &pipeline.sampler,
+                uniforms.clone(),
+                picture.source,
+            )),
         )
     };
-    let from_picture = bind_group(ctx.render_device(), target.main_texture_view());
+    let from_picture = bind_group(ctx.render_device(), picture.source);
     let from_a = bind_group(ctx.render_device(), &textures.a.default_view);
     let from_b = bind_group(ctx.render_device(), &textures.b.default_view);
 
@@ -452,20 +448,22 @@ fn light_shafts(
     let command_encoder = ctx.command_encoder();
     command_encoder.push_debug_group("light_shafts");
 
+    let (a, b) = (&textures.a.default_view, &textures.b.default_view);
     for (label, output, pipeline, input) in [
-        ("light_shafts_mask", &textures.a, mask, &from_picture),
-        ("light_shafts_blur_fine", &textures.b, blur_fine, &from_a),
+        ("light_shafts_mask", a, mask, &from_picture),
+        ("light_shafts_blur_fine", b, blur_fine, &from_a),
+        ("light_shafts_blur_coarse", a, blur_coarse, &from_b),
         (
-            "light_shafts_blur_coarse",
-            &textures.a,
-            blur_coarse,
-            &from_b,
+            "light_shafts_composite",
+            picture.destination,
+            composite,
+            &from_a,
         ),
     ] {
         let mut pass = command_encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(RenderPassColorAttachment {
-                view: &output.default_view,
+                view: output,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations::default(),
@@ -480,30 +478,6 @@ fn light_shafts(
         pass.draw(0..3, 0..1);
     }
 
-    {
-        let mut pass = command_encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("light_shafts_composite"),
-            color_attachments: &[Some(target.get_unsampled_color_attachment())],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        if let Some(viewport) = camera.viewport.as_ref() {
-            pass.set_viewport(
-                viewport.physical_position.x as f32,
-                viewport.physical_position.y as f32,
-                viewport.physical_size.x as f32,
-                viewport.physical_size.y as f32,
-                viewport.depth.start,
-                viewport.depth.end,
-            );
-        }
-        pass.set_pipeline(composite);
-        pass.set_bind_group(0, &from_a, &[uniform_index.index()]);
-        pass.draw(0..3, 0..1);
-    }
-
     command_encoder.pop_debug_group();
     time_span.end(ctx.command_encoder());
 }
@@ -511,10 +485,11 @@ fn light_shafts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_math::proj;
     use core::f32::consts::FRAC_PI_2;
 
     fn uv(camera: GlobalTransform, direction: Vec3) -> Option<Vec2> {
-        let projection = Mat4::perspective_infinite_reverse_rh(FRAC_PI_2, 1.0, 0.1);
+        let projection = proj::perspective_infinite_reverse(FRAC_PI_2, 1.0, 0.1);
         light_uv(projection, camera.to_matrix().inverse(), direction)
     }
 
@@ -547,7 +522,7 @@ mod tests {
 
     #[test]
     fn no_shafts_in_orthographic_views() {
-        let projection = Mat4::orthographic_rh(-1.0, 1.0, -1.0, 1.0, 0.0, 10.0);
+        let projection = proj::orthographic(-1.0, 1.0, -1.0, 1.0, 0.0, 10.0);
         assert_eq!(light_uv(projection, Mat4::IDENTITY, Vec3::NEG_Z), None);
     }
 

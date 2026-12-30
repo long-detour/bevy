@@ -3,7 +3,7 @@
 //! 1. `mask` keeps what's brighter than the threshold and near the light, at a low resolution.
 //! 2. `blur_fine`, then `blur_coarse`, average it along the line from each pixel to the light.
 //!    Together they take SAMPLES * SAMPLES different samples for the price of 2 * SAMPLES.
-//! 3. `composite` tints the result, and the pipeline adds it to the picture.
+//! 3. `composite` tints the result and adds it to the picture, most where that is dark.
 //!
 //! It needs no depth, so it works with MSAA and in WebGL 2. The idea is from "Volumetric Light
 //! Scattering as a Post-Process", GPU Gems 3, chapter 13.
@@ -27,6 +27,7 @@ struct LightShaftsUniforms {
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
 @group(0) @binding(1) var input_sampler: sampler;
 @group(0) @binding(2) var<uniform> uniforms: LightShaftsUniforms;
+@group(0) @binding(3) var picture: texture_2d<f32>;
 
 const SAMPLES: i32 = 12;
 
@@ -89,6 +90,12 @@ fn blur_coarse(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 
 @fragment
 fn composite(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    let shafts = textureSampleLevel(input_texture, input_sampler, uv, 0.0).rgb;
-    return vec4<f32>(shafts * uniforms.color.rgb, 0.0);
+    let color = textureSampleLevel(picture, input_sampler, uv, 0.0);
+    // This draws over the whole target, because what's outside the view has to be carried over too.
+    let in_view = (uv - uniforms.viewport.xy) / uniforms.viewport.zw;
+    let inside = all(in_view >= vec2<f32>(0.0)) && all(in_view <= vec2<f32>(1.0));
+    let shafts = textureSampleLevel(input_texture, input_sampler, in_view, 0.0).rgb;
+    // As in a "screen" blend, what's bright already gets less, or the sky would wash out.
+    let room = 1.0 - clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
+    return vec4<f32>(color.rgb + shafts * uniforms.color.rgb * (room * f32(inside)), color.a);
 }
