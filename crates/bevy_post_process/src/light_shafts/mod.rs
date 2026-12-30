@@ -207,7 +207,7 @@ impl Plugin for LightShaftsPlugin {
         embedded_asset!(app, "light_shafts.wesl");
 
         app.add_plugins((
-            ExtractComponentPlugin::<LightShafts, RenderApp>::default(),
+            ExtractComponentPlugin::<LightShafts>::default(),
             UniformComponentPlugin::<LightShaftsUniforms>::default(),
         ));
 
