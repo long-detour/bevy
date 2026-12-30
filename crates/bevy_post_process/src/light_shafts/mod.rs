@@ -85,6 +85,8 @@ pub struct LightShafts {
     pub max_brightness: f32,
     /// How far from the light the picture makes shafts, in heights of the view.
     /// The default is 1.0.
+    ///
+    /// Lower it if other bright things, such as lamps or glitter on water, make shafts too.
     pub source_radius: f32,
     /// How far the shafts reach: the part of the way from each pixel to the light that is searched
     /// for brightness, from 0.0 to 0.99. The default is 0.7.
