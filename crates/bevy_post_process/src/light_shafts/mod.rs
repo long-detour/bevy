@@ -86,7 +86,7 @@ pub struct LightShafts {
     /// How far from the light the picture makes shafts, in heights of the view. The default is 0.5.
     pub source_radius: f32,
     /// How far the shafts reach: the part of the way from each pixel to the light that is searched
-    /// for brightness, from 0.0 to 1.0. The default is 0.9.
+    /// for brightness, from 0.0 to 0.99. The default is 0.9.
     pub length: f32,
     /// The height in pixels at which shafts are worked out, or the view's if that's smaller.
     /// Lower is faster and softer. The default is 270.
@@ -191,7 +191,7 @@ impl ExtractComponent<RenderApp> for LightShafts {
             threshold: shafts.threshold.max(0.0),
             max_brightness: shafts.max_brightness.max(0.0),
             source_radius: shafts.source_radius.max(1e-4),
-            length: shafts.length.clamp(0.0, 1.0),
+            length: shafts.length.clamp(0.0, 0.99),
             padding: 0.0,
         };
         Some((shafts.clone(), uniforms))

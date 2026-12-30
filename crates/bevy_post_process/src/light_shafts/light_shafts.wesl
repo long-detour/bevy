@@ -2,7 +2,7 @@
 //!
 //! 1. `mask` keeps what's brighter than the threshold and near the light, at a low resolution.
 //! 2. `blur_fine`, then `blur_coarse`, average it along the line from each pixel to the light.
-//!    Together they take SAMPLES * SAMPLES evenly spaced samples for the price of 2 * SAMPLES.
+//!    Together they take SAMPLES * SAMPLES different samples for the price of 2 * SAMPLES.
 //! 3. `composite` tints the result, and the pipeline adds it to the picture.
 //!
 //! It needs no depth, so it works with MSAA and in WebGL 2. The idea is from "Volumetric Light
@@ -58,27 +58,33 @@ fn mask(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(color * 0.25 * near, 1.0);
 }
 
-// Averages SAMPLES samples from `uv` towards the light, `stride` of the whole way apart.
-fn blur(uv: vec2<f32>, stride: f32) -> vec4<f32> {
-    let step = (uniforms.light - uv) * stride;
+// Averages SAMPLES samples from `uv` towards the light. Each is `ratio` times as far from the light
+// as the one before, so that the fine pass exactly fills the gaps of the coarse one everywhere. The
+// samples get denser near the light; the weights make up for that.
+fn blur(uv: vec2<f32>, ratio: f32) -> vec4<f32> {
+    let from_light = uv - uniforms.light;
     var sum = vec3<f32>(0.0);
+    var total = 0.0;
+    var weight = 1.0;
     for (var i = 0; i < SAMPLES; i++) {
-        let at = uv + step * f32(i);
+        let at = uniforms.light + from_light * weight;
         // Nothing is known outside the view, so no light comes from there.
         let inside = all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0));
-        sum += textureSampleLevel(input_texture, input_sampler, at, 0.0).rgb * f32(inside);
+        sum += textureSampleLevel(input_texture, input_sampler, at, 0.0).rgb * (weight * f32(inside));
+        total += weight;
+        weight *= ratio;
     }
-    return vec4<f32>(sum / f32(SAMPLES), 1.0);
+    return vec4<f32>(sum / total, 1.0);
 }
 
 @fragment
 fn blur_fine(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    return blur(uv, uniforms.length / f32(SAMPLES * SAMPLES));
+    return blur(uv, pow(1.0 - uniforms.length, 1.0 / f32(SAMPLES * SAMPLES)));
 }
 
 @fragment
 fn blur_coarse(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    return blur(uv, uniforms.length / f32(SAMPLES));
+    return blur(uv, pow(1.0 - uniforms.length, 1.0 / f32(SAMPLES)));
 }
 
 @fragment
