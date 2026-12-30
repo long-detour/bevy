@@ -1364,6 +1364,17 @@ category = "3D Rendering"
 wasm = true
 
 [[example]]
+name = "light_shafts"
+path = "examples/3d/light_shafts.rs"
+doc-scrape-examples = true
+
+[package.metadata.example.light_shafts]
+name = "Light Shafts"
+description = "Shows rays of sunlight streaming between pillars, with an effect that works in WebGL 2"
+category = "3D Rendering"
+wasm = true
+
+[[example]]
 name = "lighting"
 path = "examples/3d/lighting.rs"
 doc-scrape-examples = true
