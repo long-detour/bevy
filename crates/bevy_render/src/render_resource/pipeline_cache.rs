@@ -17,14 +17,17 @@ use bevy_ecs::{
     system::{Res, ResMut},
 };
 use bevy_log::error;
-use bevy_platform::collections::{hash_map::RawEntryMut, HashMap, HashSet};
+use bevy_platform::{
+    collections::{hash_map::RawEntryMut, HashMap, HashSet},
+    time::Instant,
+};
 use bevy_shader::{
     CachedPipelineId, Shader, ShaderCache, ShaderCacheError, ShaderCacheSource, ShaderDefVal,
     ValidateShader,
 };
 use bevy_tasks::Task;
 use bevy_utils::default;
-use core::{future::Future, mem};
+use core::{future::Future, mem, time::Duration};
 use std::sync::{Mutex, PoisonError};
 use wgpu::{PipelineCompilationOptions, VertexBufferLayout as RawVertexBufferLayout};
 
@@ -228,6 +231,15 @@ pub struct PipelineCache {
     /// If `true`, disables asynchronous pipeline compilation.
     /// This has no effect on macOS, wasm, or without the `multi_threaded` feature.
     pub(crate) synchronous_pipeline_compilation: bool,
+    /// How long a frame may take to start creating pipelines. Once that's used up, the others wait
+    /// for the next frame, in the order they were asked for. At least one is started in each frame.
+    ///
+    /// Without the `multi_threaded` feature, and on wasm and macOS, a shader is translated right
+    /// there, so many new pipelines in one frame make that frame late. What draws with a pipeline
+    /// that isn't there yet is left out of the picture until it is.
+    ///
+    /// `None`, which is the default, starts them all at once.
+    pub creation_budget: Option<Duration>,
     /// If `true`, the shader cache needs to be repopulated from the main world's `Assets<Shader>`.
     needs_shader_reload: bool,
 }
@@ -283,6 +295,7 @@ impl PipelineCache {
             pipelines: default(),
             global_shader_defs,
             synchronous_pipeline_compilation,
+            creation_budget: None,
             needs_shader_reload: true,
         }
     }
@@ -876,7 +889,22 @@ impl PipelineCache {
             }
         }
 
+        let mut waiting_pipelines: Vec<_> = waiting_pipelines.into_iter().collect();
+        waiting_pipelines.sort_unstable();
+        let start = Instant::now();
+        let mut any_started = false;
         for id in waiting_pipelines {
+            if matches!(pipelines[id].state, CachedPipelineState::Queued) {
+                if any_started
+                    && self
+                        .creation_budget
+                        .is_some_and(|budget| start.elapsed() >= budget)
+                {
+                    self.waiting_pipelines.insert(id);
+                    continue;
+                }
+                any_started = true;
+            }
             self.process_pipeline(&mut pipelines[id], id);
         }
 
