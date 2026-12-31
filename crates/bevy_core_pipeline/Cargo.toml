@@ -12,7 +12,8 @@ keywords = ["bevy"]
 trace = []
 webgl = []
 webgpu = []
-tonemapping_luts = ["bevy_image/ktx2", "bevy_image/zstd"]
+tonemapping_luts = ["tony_mc_mapface_lut"]
+tony_mc_mapface_lut = ["bevy_image/ktx2", "bevy_image/zstd"]
 
 [dependencies]
 # bevy
