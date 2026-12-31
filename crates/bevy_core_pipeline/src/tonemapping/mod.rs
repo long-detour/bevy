@@ -52,32 +52,31 @@ impl Plugin for TonemappingPlugin {
         if !app.world().is_resource_added::<TonemappingLuts>() {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
 
-            #[cfg(feature = "tonemapping_luts")]
-            let tonemapping_luts = {
-                TonemappingLuts {
-                    blender_filmic: images.add(setup_tonemapping_lut_image(
-                        include_bytes!("luts/Blender_-11_12.ktx2"),
-                        ImageType::Extension("ktx2"),
-                    )),
-                    agx: images.add(setup_tonemapping_lut_image(
-                        include_bytes!("luts/AgX-default_contrast.ktx2"),
-                        ImageType::Extension("ktx2"),
-                    )),
-                    tony_mc_mapface: images.add(setup_tonemapping_lut_image(
-                        include_bytes!("luts/tony_mc_mapface.ktx2"),
-                        ImageType::Extension("ktx2"),
-                    )),
-                }
-            };
-
             #[cfg(not(feature = "tonemapping_luts"))]
-            let tonemapping_luts = {
-                let placeholder = images.add(lut_placeholder());
-                TonemappingLuts {
-                    blender_filmic: placeholder.clone(),
-                    agx: placeholder.clone(),
-                    tony_mc_mapface: placeholder,
-                }
+            let placeholder = images.add(lut_placeholder());
+
+            let tonemapping_luts = TonemappingLuts {
+                #[cfg(feature = "tonemapping_luts")]
+                blender_filmic: images.add(setup_tonemapping_lut_image(
+                    include_bytes!("luts/Blender_-11_12.ktx2"),
+                    ImageType::Extension("ktx2"),
+                )),
+                #[cfg(not(feature = "tonemapping_luts"))]
+                blender_filmic: placeholder.clone(),
+                #[cfg(feature = "tonemapping_luts")]
+                agx: images.add(setup_tonemapping_lut_image(
+                    include_bytes!("luts/AgX-default_contrast.ktx2"),
+                    ImageType::Extension("ktx2"),
+                )),
+                #[cfg(not(feature = "tonemapping_luts"))]
+                agx: placeholder.clone(),
+                #[cfg(feature = "tony_mc_mapface_lut")]
+                tony_mc_mapface: images.add(setup_tonemapping_lut_image(
+                    include_bytes!("luts/tony_mc_mapface.ktx2"),
+                    ImageType::Extension("ktx2"),
+                )),
+                #[cfg(not(feature = "tony_mc_mapface_lut"))]
+                tony_mc_mapface: placeholder,
             };
 
             app.insert_resource(tonemapping_luts);
@@ -235,10 +234,10 @@ impl SpecializedRenderPipeline for TonemappingPipeline {
                 shader_defs.push("TONEMAP_METHOD_SOMEWHAT_BORING_DISPLAY_TRANSFORM".into());
             }
             Tonemapping::TonyMcMapface => {
-                #[cfg(not(feature = "tonemapping_luts"))]
+                #[cfg(not(feature = "tony_mc_mapface_lut"))]
                 error!(
-                    "TonyMcMapFace tonemapping requires the `tonemapping_luts` feature.
-                    Either enable the `tonemapping_luts` feature for bevy in `Cargo.toml` (recommended),
+                    "TonyMcMapFace tonemapping requires the `tony_mc_mapface_lut` or `tonemapping_luts` feature.
+                    Either enable one of them for bevy in `Cargo.toml` (recommended),
                     or use a different `Tonemapping` method for your `Camera2d`/`Camera3d`."
                 );
                 shader_defs.push("TONEMAP_METHOD_TONY_MC_MAPFACE".into());

@@ -196,6 +196,7 @@ This is the complete `bevy` cargo feature list, without "profiles" or "collectio
 |tga|TGA image format support|
 |tiff|TIFF image format support|
 |tonemapping_luts|Include tonemapping Look Up Tables KTX2 files. If everything is pink, you need to enable this feature or change the `Tonemapping` method for your `Camera2d` or `Camera3d`.|
+|tony_mc_mapface_lut|Include only the Look Up Table for `Tonemapping::TonyMcMapface`, Bevy's default. Saves about 330 kB over `tonemapping_luts`.|
 |touch|Touch support. Automatically enabled by `bevy_window`.|
 |trace|Tracing support|
 |trace_chrome|Tracing support, saving a file in Chrome Tracing format|
