@@ -18,9 +18,10 @@ use bevy_core_pipeline::{
         DeferredPrepass, DepthPrepass, MotionVectorPrepass, NormalPrepass, PreviousViewData,
         PreviousViewUniformOffset, PreviousViewUniforms,
     },
-    schedule::{Core3d, Core3dSystems},
+    schedule::{Core3d, Core3dSystems, RootNonCameraView},
 };
 use bevy_derive::{Deref, DerefMut};
+use bevy_diagnostic::FrameCount;
 use bevy_ecs::{
     component::Component,
     entity::Entity,
@@ -28,7 +29,7 @@ use bevy_ecs::{
     query::{Has, Or, With, Without},
     resource::Resource,
     schedule::{common_conditions::any_match_filter, IntoScheduleConfigs as _},
-    system::{Commands, Query, Res, ResMut},
+    system::{Commands, Local, Query, Res, ResMut, SystemParam},
     world::{FromWorld, World},
 };
 use bevy_log::warn_once;
@@ -47,6 +48,7 @@ use bevy_render::{
         UniformAllocationMetadataIndex, UntypedPhaseBatchedInstanceBuffers,
         UntypedPhaseIndirectParametersBuffers,
     },
+    camera::SortedCameras,
     diagnostic::RecordDiagnostics as _,
     occlusion_culling::OcclusionCulling,
     render_phase::{GpuRenderBinnedMeshInstance, UNIFORM_ALLOCATION_WORKGROUP_SIZE},
@@ -580,6 +582,37 @@ impl Plugin for GpuMeshPreprocessPlugin {
     }
 }
 
+/// All views to be prepared, for the first camera that's drawn in a frame, and none for the others.
+///
+/// The results for all views lie in the same buffers. Written only when it's a view's turn, they'd
+/// make the graphics card wait until the view before it has been drawn, as that still reads them.
+#[derive(SystemParam)]
+pub struct AllViewsOnce<'w, 's> {
+    frame: Res<'w, FrameCount>,
+    last: Local<'s, Option<u32>>,
+    cameras: Res<'w, SortedCameras>,
+    others: Query<'w, 's, Entity, With<RootNonCameraView>>,
+    cascades: Query<'w, 's, Option<&'static ViewLightEntities>, Without<SkipGpuPreprocess>>,
+    lights: Query<'w, 's, &'static LightEntity>,
+}
+
+impl AllViewsOnce<'_, '_> {
+    fn take(&mut self) -> Vec<Entity> {
+        if self.last.replace(self.frame.0) == Some(self.frame.0) {
+            return vec![];
+        }
+        let cameras = self.cameras.0.iter().map(|camera| camera.entity);
+        self.others
+            .iter()
+            .chain(cameras)
+            .filter_map(|view| Some((view, self.cascades.get(view).ok()?)))
+            .flat_map(|(view, cascades)| {
+                gather_shadow_cascades_for_view(view, cascades, &self.lights)
+            })
+            .collect()
+    }
+}
+
 /// A rendering system that invokes a compute shader for each batch set in order
 /// to determine where `MeshUniform`s should be placed.
 ///
@@ -587,15 +620,19 @@ impl Plugin for GpuMeshPreprocessPlugin {
 /// performing this on the GPU, we avoid having to traverse every visible mesh
 /// on the CPU every frame.
 pub fn allocate_uniforms(
-    current_view: ViewQuery<Option<&ViewLightEntities>, Without<SkipGpuPreprocess>>,
+    mut all_views: AllViewsOnce,
     view_query: Query<&ExtractedView, Without<SkipGpuPreprocess>>,
-    light_query: Query<&LightEntity>,
     batched_instance_buffers: Res<BatchedInstanceBuffers<MeshUniform, MeshInputUniform>>,
     pipeline_cache: Res<PipelineCache>,
     preprocess_pipelines: Res<PreprocessPipelines>,
     uniform_allocation_bind_groups: Res<UniformAllocationBindGroups>,
     mut render_context: RenderContext,
 ) {
+    let all_views = all_views.take();
+    if all_views.is_empty() {
+        return;
+    }
+
     let diagnostics = render_context.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
 
@@ -640,12 +677,6 @@ pub fn allocate_uniforms(
     });
 
     let pass_span = diagnostics.pass_span(&mut compute_pass, "uniform_allocation");
-
-    // Gather up all views.
-    let view_entity = current_view.entity();
-    let shadow_cascade_views = current_view.into_inner();
-    let all_views =
-        gather_shadow_cascades_for_view(view_entity, shadow_cascade_views, &light_query);
 
     // Loop over each view…
     for view_entity in all_views {
@@ -712,15 +743,19 @@ pub fn allocate_uniforms(
 /// to frame, we avoid having to perform a CPU-side traversal of every mesh
 /// instance every frame.
 pub fn unpack_bins(
-    current_view: ViewQuery<Option<&ViewLightEntities>, Without<SkipGpuPreprocess>>,
+    mut all_views: AllViewsOnce,
     view_query: Query<&ExtractedView, Without<SkipGpuPreprocess>>,
-    light_query: Query<&LightEntity>,
     batched_instance_buffers: Res<BatchedInstanceBuffers<MeshUniform, MeshInputUniform>>,
     pipeline_cache: Res<PipelineCache>,
     preprocess_pipelines: Res<PreprocessPipelines>,
     bin_unpacking_bind_groups: Res<BinUnpackingBindGroups>,
     mut render_context: RenderContext,
 ) {
+    let all_views = all_views.take();
+    if all_views.is_empty() {
+        return;
+    }
+
     let diagnostics = render_context.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
 
@@ -731,12 +766,6 @@ pub fn unpack_bins(
     });
 
     let pass_span = diagnostics.pass_span(&mut compute_pass, "bin_unpacking");
-
-    // Gather up all views.
-    let view_entity = current_view.entity();
-    let shadow_cascade_views = current_view.into_inner();
-    let all_views =
-        gather_shadow_cascades_for_view(view_entity, shadow_cascade_views, &light_query);
 
     // Don't run if the shaders haven't been compiled yet.
     if let Some(bin_unpacking_pipeline_id) = preprocess_pipelines.bin_unpacking.pipeline_id
@@ -788,7 +817,7 @@ pub fn unpack_bins(
 }
 
 pub fn early_gpu_preprocess(
-    current_view: ViewQuery<Option<&ViewLightEntities>, Without<SkipGpuPreprocess>>,
+    mut all_views: AllViewsOnce,
     view_query: Query<
         (
             &ExtractedView,
@@ -799,12 +828,16 @@ pub fn early_gpu_preprocess(
         ),
         Without<SkipGpuPreprocess>,
     >,
-    light_query: Query<&LightEntity>,
     batched_instance_buffers: Res<BatchedInstanceBuffers<MeshUniform, MeshInputUniform>>,
     pipeline_cache: Res<PipelineCache>,
     preprocess_pipelines: Res<PreprocessPipelines>,
     mut ctx: RenderContext,
 ) {
+    let all_views = all_views.take();
+    if all_views.is_empty() {
+        return;
+    }
+
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
 
@@ -816,11 +849,6 @@ pub fn early_gpu_preprocess(
     });
 
     let pass_span = diagnostics.pass_span(&mut compute_pass, "early_mesh_preprocessing");
-
-    let view_entity = current_view.entity();
-    let shadow_cascade_views = current_view.into_inner();
-    let all_views =
-        gather_shadow_cascades_for_view(view_entity, shadow_cascade_views, &light_query);
 
     // Run the compute passes.
     for view_entity in all_views {
