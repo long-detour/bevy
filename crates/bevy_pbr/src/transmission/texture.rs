@@ -1,4 +1,5 @@
-use bevy_core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d};
+use bevy_camera::Camera3d;
+use bevy_core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d, CORE_3D_DEPTH_FORMAT};
 use bevy_ecs::{
     component::Component,
     entity::Entity,
@@ -14,8 +15,8 @@ use bevy_render::{
         TextureUsages, TextureView,
     },
     renderer::RenderDevice,
-    texture::TextureCache,
-    view::ExtractedView,
+    texture::{CachedTexture, TextureCache},
+    view::{ExtractedView, Msaa},
 };
 
 use crate::{ScreenSpaceTransmission, Transmissive3d};
@@ -25,6 +26,17 @@ pub struct ViewTransmissionTexture {
     pub texture: Texture,
     pub view: TextureView,
     pub sampler: Sampler,
+    /// See [`ScreenSpaceTransmission::depth`].
+    pub depth: Option<CachedTexture>,
+}
+
+/// The depth is copied, so its texture has to allow that.
+pub fn configure_transmission_depth(mut views: Query<(&mut Camera3d, &ScreenSpaceTransmission)>) {
+    for (mut camera, transmission) in &mut views {
+        if transmission.copies_depth() {
+            camera.depth_texture_usages.0 |= TextureUsages::COPY_SRC.bits();
+        }
+    }
 }
 
 pub fn prepare_core_3d_transmission_textures(
@@ -40,10 +52,12 @@ pub fn prepare_core_3d_transmission_textures(
         &ExtractedCamera,
         &ScreenSpaceTransmission,
         &ExtractedView,
+        &Msaa,
     )>,
 ) {
     let mut textures = <HashMap<_, _>>::default();
-    for (entity, camera, transmission, view) in &views_3d {
+    let mut depths = <HashMap<_, _>>::default();
+    for (entity, camera, transmission, view, msaa) in &views_3d {
         if !opaque_3d_phases.contains_key(&view.retained_view_entity)
             || !alpha_mask_3d_phases.contains_key(&view.retained_view_entity)
             || !transparent_3d_phases.contains_key(&view.retained_view_entity)
@@ -65,8 +79,9 @@ pub fn prepare_core_3d_transmission_textures(
             continue;
         }
 
-        // Don't prepare a transmission texture if there are no transmissive items to render
-        if transmissive_3d_phase.items.is_empty() {
+        // Don't prepare a transmission texture if there are no transmissive items to render. The
+        // depth is bound in any case.
+        if transmissive_3d_phase.items.is_empty() && !transmission.copies_depth() {
             continue;
         }
 
@@ -98,10 +113,34 @@ pub fn prepare_core_3d_transmission_textures(
             ..Default::default()
         });
 
+        let depth = transmission.copies_depth().then(|| {
+            depths
+                .entry((camera.target.clone(), msaa.samples()))
+                .or_insert_with(|| {
+                    let descriptor = TextureDescriptor {
+                        label: Some("view_transmission_depth_texture"),
+                        size: physical_target_size.to_extents(),
+                        mip_level_count: 1,
+                        // A copy has as many samples as what's copied.
+                        sample_count: msaa.samples(),
+                        dimension: TextureDimension::D2,
+                        format: CORE_3D_DEPTH_FORMAT,
+                        usage: TextureUsages::TEXTURE_BINDING
+                            | TextureUsages::COPY_DST
+                            // WebGPU asks for it with more than one sample.
+                            | TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    };
+                    texture_cache.get(&render_device, descriptor)
+                })
+                .clone()
+        });
+
         commands.entity(entity).insert(ViewTransmissionTexture {
             texture: cached_texture.texture,
             view: cached_texture.default_view,
             sampler,
+            depth,
         });
     }
 }

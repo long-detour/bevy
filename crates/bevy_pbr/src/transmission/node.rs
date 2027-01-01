@@ -81,6 +81,13 @@ pub fn main_transmissive_pass_3d(
                     transmission.texture.as_image_copy(),
                     physical_target_size.to_extents(),
                 );
+                if let Some(copy) = &transmission.depth {
+                    ctx.command_encoder().copy_texture_to_texture(
+                        depth.attachment.texture.texture.as_image_copy(),
+                        copy.texture.as_image_copy(),
+                        physical_target_size.to_extents(),
+                    );
+                }
 
                 let mut render_pass = ctx.begin_tracked_render_pass(render_pass_descriptor.clone());
                 let pass_span =

@@ -85,6 +85,12 @@ const VISIBILITY_RANGE_UNIFORM_BUFFER_SIZE: u32 = 64u;
 @group(0) @binding(25) var view_transmission_sampler: sampler;
 }
 
+// The depth of everything opaque, copied together with `view_transmission_texture`.
+@if(MULTISAMPLED && VIEW_TRANSMISSION_DEPTH)
+@group(0) @binding(39) var view_transmission_depth_texture: texture_depth_multisampled_2d;
+@if(!MULTISAMPLED && VIEW_TRANSMISSION_DEPTH)
+@group(0) @binding(39) var view_transmission_depth_texture: texture_depth_2d;
+
 @if(OIT_ENABLED) {
 @group(0) @binding(26) var<uniform> oit_settings: types::OrderIndependentTransparencySettings;
 @group(0) @binding(27) var<uniform> oit_nodes_capacity: u32;
