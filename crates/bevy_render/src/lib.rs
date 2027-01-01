@@ -379,6 +379,11 @@ pub(crate) struct FutureRenderResources(Arc<Mutex<Option<RenderResources>>>);
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, AppLabel, Default)]
 pub struct RenderApp;
 
+/// Lets go of the bind groups that nobody asked for lately.
+fn forget_bind_groups(device: Res<renderer::RenderDevice>) {
+    device.end_frame();
+}
+
 impl Plugin for RenderPlugin {
     /// Initializes the renderer, sets up the [`RenderSystems`] and creates the rendering sub-app.
     fn build(&self, app: &mut App) {
@@ -470,6 +475,7 @@ impl Plugin for RenderPlugin {
                         .chain()
                         .in_set(RenderSystems::Render),
                     reset_render_asset_bytes_per_frame.in_set(RenderSystems::Cleanup),
+                    forget_bind_groups.in_set(RenderSystems::Cleanup),
                 ),
             );
         }

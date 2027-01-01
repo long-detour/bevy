@@ -1,4 +1,4 @@
-use super::RenderQueue;
+use super::{kept::KeptBindGroups, RenderQueue};
 use crate::render_resource::{
     BindGroup, BindGroupLayout, Buffer, ComputePipeline, RawMeshPipelineDescriptor,
     RawRenderPipelineDescriptor, RenderPipeline, Sampler, Texture,
@@ -21,6 +21,7 @@ pub struct RenderDevice {
     device: WgpuDevice,
     /// They never change, and a browser takes long to answer: wgpu asks it for each of them in turn.
     limits: wgpu::Limits,
+    kept: KeptBindGroups,
 }
 
 impl From<wgpu::Device> for RenderDevice {
@@ -33,6 +34,7 @@ impl RenderDevice {
     pub fn new(device: wgpu::Device) -> Self {
         Self {
             limits: device.limits(),
+            kept: KeptBindGroups::default(),
             device: WgpuDevice::new(device),
         }
     }
@@ -152,7 +154,12 @@ impl RenderDevice {
         self.device.create_render_bundle_encoder(desc)
     }
 
-    /// Creates a new [`BindGroup`](wgpu::BindGroup).
+    /// Once a frame: lets go of the bind groups that nobody asked for lately.
+    pub(crate) fn end_frame(&self) {
+        self.kept.end_frame();
+    }
+
+    /// A [`BindGroup`](wgpu::BindGroup) of exactly this: the one from before, if there is one, or a new one.
     #[inline]
     pub fn create_bind_group<'a>(
         &self,
@@ -160,12 +167,13 @@ impl RenderDevice {
         layout: &'a BindGroupLayout,
         entries: &'a [BindGroupEntry<'a>],
     ) -> BindGroup {
-        let wgpu_bind_group = self.device.create_bind_group(&BindGroupDescriptor {
-            label: label.into(),
-            layout,
-            entries,
-        });
-        BindGroup::from(wgpu_bind_group)
+        self.kept.get(layout, entries, || {
+            BindGroup::from(self.device.create_bind_group(&BindGroupDescriptor {
+                label: label.into(),
+                layout,
+                entries,
+            }))
+        })
     }
 
     /// Creates a [`BindGroupLayout`](wgpu::BindGroupLayout).
