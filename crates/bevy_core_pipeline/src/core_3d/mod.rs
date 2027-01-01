@@ -57,7 +57,7 @@ use bevy_math::{FloatOrd, Vec3};
 use bevy_platform::collections::{HashMap, HashSet};
 use bevy_render::{
     camera::ExtractedCamera,
-    extract_component::ExtractComponentPlugin,
+    extract_component::{ExtractComponent, ExtractComponentPlugin},
     prelude::Msaa,
     render_phase::{
         sort_phase_system, BinnedPhaseItem, CachedRenderPipelinePhaseItem, DrawFunctionId,
@@ -97,6 +97,19 @@ use crate::{
     Core3dSystems,
 };
 
+/// A camera with this draws opaque and transparent things in one render pass instead of two.
+///
+/// Between two passes the whole picture goes to memory and back. With [`Msaa`] that's every sample
+/// of every pixel, which takes a tile-based graphics card longer than drawing a few transparent
+/// things. In one pass the samples never leave the card: only the finished pixels are stored, and the
+/// depth.
+///
+/// Not for a camera with something between the two passes (transmission, an atmosphere), with
+/// order-independent transparency, or with a later pass that draws into the samples again (wireframes).
+#[derive(Component, ExtractComponent, Clone, Copy, Default)]
+#[extract_app(RenderApp)]
+pub struct OnePass;
+
 pub struct Core3dPlugin;
 
 impl Plugin for Core3dPlugin {
@@ -106,7 +119,11 @@ impl Plugin for Core3dPlugin {
                 CameraRenderGraph::new(Core3d)
             })
             .register_required_components::<Camera3d, Tonemapping>()
-            .add_plugins((SkyboxPlugin, ExtractComponentPlugin::<Camera3d>::default()))
+            .add_plugins((
+                SkyboxPlugin,
+                ExtractComponentPlugin::<Camera3d>::default(),
+                ExtractComponentPlugin::<OnePass>::default(),
+            ))
             .add_systems(PostUpdate, check_msaa);
 
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {

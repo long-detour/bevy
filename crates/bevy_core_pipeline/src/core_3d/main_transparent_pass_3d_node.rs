@@ -1,5 +1,5 @@
 use crate::{
-    core_3d::Transparent3d,
+    core_3d::{OnePass, Transparent3d},
     oit::{resolve::OitResolvePipelineId, OrderIndependentTransparencySettings},
 };
 use bevy_camera::{MainPassResolutionOverride, Viewport};
@@ -26,6 +26,7 @@ pub fn main_transparent_pass_3d(
         Option<&MainPassResolutionOverride>,
         Has<OrderIndependentTransparencySettings>,
         Option<&OitResolvePipelineId>,
+        Has<OnePass>,
     )>,
     transparent_phases: Res<ViewSortedRenderPhases<Transparent3d>>,
     mut ctx: RenderContext,
@@ -40,7 +41,13 @@ pub fn main_transparent_pass_3d(
         resolution_override,
         has_oit,
         oit_resolve_pipeline_id,
+        one_pass,
     ) = view.into_inner();
+
+    // They're in `main_opaque_pass_3d` already.
+    if one_pass {
+        return;
+    }
 
     let Some(transparent_phase) = transparent_phases.get(&extracted_view.retained_view_entity)
     else {
