@@ -998,6 +998,9 @@ pub struct PointAndSpotLightViewEntities(Vec<Entity>);
 pub struct ShadowView {
     pub depth_attachment: DepthStencilViewAttachment,
     pub pass_name: String,
+    /// The shadow map still holds what was drawn into it in an earlier frame, and that's good enough:
+    /// it isn't drawn. See [`Cascade::keep`](bevy_light::cascade::Cascade::keep).
+    pub kept: bool,
 }
 
 #[derive(Component)]
@@ -1075,11 +1078,14 @@ pub fn prepare_lights(
         mut max_rect_lights_warning_emitted,
         mut max_cascades_per_light_warning_emitted,
         mut live_shadow_mapping_lights,
+        mut drawn_cascades,
     ): (
         Local<bool>,
         Local<bool>,
         Local<bool>,
         Local<HashSet<RetainedViewEntity>>,
+        // Where each cascade was drawn, and how it was seen.
+        Local<HashMap<RetainedViewEntity, (TextureId, u32, Mat4)>>,
     ),
     (
         mut point_lights,
@@ -1980,8 +1986,6 @@ pub fn prepare_lights(
                     None,
                 );
 
-                directional_depth_texture_array_index += 1;
-
                 let mut frustum = *frustum;
                 // Push the near clip plane out to infinity for directional lights
                 frustum.half_spaces[ViewFrustum::NEAR_PLANE_IDX] = HalfSpace::new(
@@ -1996,8 +2000,18 @@ pub fn prepare_lights(
                     cascade_index as u32,
                 );
 
+                let drawn = (
+                    directional_light_depth_texture.texture.id(),
+                    directional_depth_texture_array_index,
+                    cascade.clip_from_world,
+                );
+                let drawn_before = drawn_cascades.insert(retained_view_entity, drawn);
+                let kept = cascade.keep && drawn_before == Some(drawn);
+                directional_depth_texture_array_index += 1;
+
                 commands.entity(view_light_entity).insert((
                     ShadowView {
+                        kept,
                         depth_attachment,
                         pass_name: format!(
                             "shadow_directional_light_{light_index}_cascade_{cascade_index}"
@@ -2123,6 +2137,7 @@ pub fn prepare_lights(
     }
 
     shadow_render_phases.retain(|entity, _| live_shadow_mapping_lights.contains(entity));
+    drawn_cascades.retain(|entity, _| live_shadow_mapping_lights.contains(entity));
     light_key_cache.retain(|entity, _| live_shadow_mapping_lights.contains(entity));
     specialized_shadow_material_pipeline_cache
         .retain(|entity, _| live_shadow_mapping_lights.contains(entity));
@@ -2208,6 +2223,7 @@ fn create_point_shadow_maps(
 
         commands.entity(view_light_entity).insert((
             ShadowView {
+                kept: false,
                 depth_attachment,
                 pass_name: format!(
                     "shadow_point_light_{}_{}",
@@ -2306,6 +2322,7 @@ fn create_spot_shadow_map(
     let retained_view_entity = RetainedViewEntity::new(*light_main_entity, None, 0);
     commands.entity(view_light_entity).insert((
         ShadowView {
+            kept: false,
             depth_attachment,
             pass_name: format!("shadow_spot_light_{light_index}"),
         },
@@ -2980,6 +2997,9 @@ pub fn per_view_shadow_pass<const IS_LATE: bool>(
         else {
             continue;
         };
+        if view_light.kept {
+            continue;
+        }
 
         // Make sure to build indirect parameters here, as the normal
         // `*_prepass_build_indirect_parameters` functions only run for root

@@ -190,6 +190,13 @@ pub struct Cascade {
     pub clip_from_world: Mat4,
     /// Size of each shadow map texel in world units.
     pub texel_size: f32,
+    /// Whether this cascade's shadow map may stay as it is when it was drawn with this same
+    /// `clip_from_world` in the frame before. Whatever has moved since then keeps its old shadow.
+    ///
+    /// Far cascades hold a lot and change little. To draw one only every few frames, put the
+    /// [`Cascade`] of the frame it was last drawn in back into [`Cascades`] with this set, after
+    /// [`build_directional_light_cascades`] and before the lights' frusta are updated.
+    pub keep: bool,
 }
 
 /// Sets up [`Cascades`] for all shadow mapped [`DirectionalLight`]s.
@@ -332,5 +339,6 @@ fn calculate_cascade(
         clip_from_cascade,
         clip_from_world,
         texel_size: cascade_texel_size,
+        keep: false,
     }
 }
