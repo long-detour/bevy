@@ -1573,6 +1573,33 @@ pub fn prepare_lights(
                 array_layer_count: None,
             });
 
+    // For views without shadow maps. With the shared one bound, a graphics card takes them for its
+    // readers, and only starts to draw it for the next view once they're finished.
+    let no_shadow_map = texture_cache.get(
+        &render_device,
+        TextureDescriptor {
+            size: Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: CORE_3D_SHADOW_MAP_FORMAT,
+            label: Some("no_shadow_map_texture"),
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+    );
+    let no_shadow_map_view = no_shadow_map.texture.create_view(&TextureViewDescriptor {
+        label: Some("no_shadow_map_array_texture_view"),
+        #[cfg(any(
+            not(feature = "webgl"),
+            not(target_arch = "wasm32"),
+            feature = "webgpu"
+        ))]
+        dimension: Some(TextureViewDimension::D2Array),
+        aspect: TextureAspect::DepthOnly,
+        ..Default::default()
+    });
+
     let mut live_views = EntityHashSet::with_capacity(views_count);
 
     // TODO: this should select lights based on relevance to the view instead of the first ones that show up in a query
@@ -2089,12 +2116,23 @@ pub fn prepare_lights(
             }
         }
 
+        // Spot lights keep theirs in the same texture, for all views.
+        let (shadow_map, shadow_map_view) =
+            if view_lights.is_empty() && spot_light_shadow_maps_count == 0 {
+                (&no_shadow_map.texture, &no_shadow_map_view)
+            } else {
+                (
+                    &directional_light_depth_texture.texture,
+                    &directional_light_depth_texture_view,
+                )
+            };
+
         commands.entity(entity).insert((
             ViewShadowBindings {
                 point_light_depth_texture: point_light_depth_texture.texture.clone(),
                 point_light_depth_texture_view: point_light_depth_texture_view.clone(),
-                directional_light_depth_texture: directional_light_depth_texture.texture.clone(),
-                directional_light_depth_texture_view: directional_light_depth_texture_view.clone(),
+                directional_light_depth_texture: shadow_map.clone(),
+                directional_light_depth_texture_view: shadow_map_view.clone(),
             },
             ViewLightEntities {
                 lights: view_lights,
