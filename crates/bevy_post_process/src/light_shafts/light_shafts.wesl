@@ -97,6 +97,6 @@ fn composite(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let shafts = textureSampleLevel(input_texture, input_sampler, in_view, 0.0).rgb;
     // As in a "screen" blend, what's bright already gets less, or the sky would wash out.
     let room = 1.0 - clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
-    return vec4<f32>(color.rgb + shafts * uniforms.color.rgb * (room * f32(inside) * mix(1.0, color.a, uniforms.share_in_alpha)),
+    return vec4<f32>(color.rgb + shafts * uniforms.color.rgb * (room * f32(inside) * mix(1.0, saturate(color.a), uniforms.share_in_alpha)),
         mix(color.a, 1.0, uniforms.share_in_alpha));
 }
