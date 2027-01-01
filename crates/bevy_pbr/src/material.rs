@@ -7,7 +7,7 @@ use bevy_core_pipeline::core_3d::TransparentSortingInfo3d;
 use bevy_core_pipeline::deferred::{AlphaMask3dDeferred, Opaque3dDeferred};
 use bevy_core_pipeline::prepass::{AlphaMask3dPrepass, Opaque3dPrepass};
 use bevy_core_pipeline::{
-    core_3d::{AlphaMask3d, Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, Transparent3d},
+    core_3d::{AlphaMask3d, Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, Transparent3d, CUTOUTS},
     prepass::{OpaqueNoLightmap3dBatchSetKey, OpaqueNoLightmap3dBinKey},
     tonemapping::Tonemapping,
 };
@@ -64,6 +64,7 @@ use bevy_render::{
 use bevy_render::{mesh::allocator::MeshAllocator, sync_world::MainEntityHashMap};
 use bevy_shader::{Shader, ShaderDefVal};
 use bevy_utils::Parallel;
+use core::sync::atomic::Ordering;
 use core::{
     any::{Any, TypeId},
     hash::Hash,
@@ -1305,6 +1306,9 @@ pub fn queue_material_meshes(
                     | AlphaMode::Premultiplied
                     | AlphaMode::Add
                     | AlphaMode::Multiply => RenderPhaseType::Transparent,
+                    AlphaMode::AlphaToCoverage if CUTOUTS.load(Ordering::Relaxed) > 0 => {
+                        RenderPhaseType::AlphaMask
+                    }
                     AlphaMode::Opaque | AlphaMode::AlphaToCoverage => RenderPhaseType::Opaque,
                     AlphaMode::Mask(_) => RenderPhaseType::AlphaMask,
                 }
@@ -1750,6 +1754,9 @@ where
             _ if reads_view_transmission_texture => RenderPhaseType::Transmissive,
             AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply => {
                 RenderPhaseType::Transparent
+            }
+            AlphaMode::AlphaToCoverage if CUTOUTS.load(Ordering::Relaxed) > 0 => {
+                RenderPhaseType::AlphaMask
             }
             AlphaMode::Opaque | AlphaMode::AlphaToCoverage => RenderPhaseType::Opaque,
             AlphaMode::Mask(_) => RenderPhaseType::AlphaMask,

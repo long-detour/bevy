@@ -15,8 +15,16 @@ use bevy_render::{
     renderer::{RenderContext, ViewQuery},
     view::{ExtractedView, ViewDepthStencilTexture, ViewTarget, ViewUniformOffset},
 };
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use super::AlphaMask3d;
+
+/// Where materials with `AlphaMode::AlphaToCoverage` are drawn: 0 among the opaque ones, in whatever
+/// order their pipelines were made; 1 after them; 2 before them.
+///
+/// A GPU that finds hidden surfaces by itself loses that wherever something with holes comes between
+/// opaque things. To be set before the first material is prepared.
+pub static CUTOUTS: AtomicU8 = AtomicU8::new(0);
 
 pub fn main_opaque_pass_3d(
     world: &World,
@@ -80,6 +88,14 @@ pub fn main_opaque_pass_3d(
         render_pass.set_camera_viewport(&viewport);
     }
 
+    let cutouts_first = CUTOUTS.load(Ordering::Relaxed) == 2;
+    if cutouts_first
+        && !alpha_mask_phase.is_empty()
+        && let Err(err) = alpha_mask_phase.render(&mut render_pass, world, view_entity)
+    {
+        error!("Error encountered while rendering the alpha mask phase {err:?}");
+    }
+
     if !opaque_phase.is_empty() {
         #[cfg(feature = "trace")]
         let _opaque_main_pass_3d_span = info_span!("opaque_main_pass_3d").entered();
@@ -88,7 +104,7 @@ pub fn main_opaque_pass_3d(
         }
     }
 
-    if !alpha_mask_phase.is_empty() {
+    if !cutouts_first && !alpha_mask_phase.is_empty() {
         #[cfg(feature = "trace")]
         let _alpha_mask_main_pass_3d_span = info_span!("alpha_mask_main_pass_3d").entered();
         if let Err(err) = alpha_mask_phase.render(&mut render_pass, world, view_entity) {
