@@ -4536,10 +4536,9 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
             return RenderCommandResult::Success;
         };
 
-        let mesh_slabs = mesh_allocator.mesh_slabs(&mesh_asset_id);
-        let metadata_slab_id = mesh_slabs
-            .and_then(|slabs| slabs.metadata_slab_id)
-            .unwrap_or(metadata_fallback_buffer.slab_id);
+        let (metadata_slab_id, morph_target_slab_id) =
+            mesh_allocator.mesh_metadata_and_morph_target_slabs(&mesh_asset_id);
+        let metadata_slab_id = metadata_slab_id.unwrap_or(metadata_fallback_buffer.slab_id);
         let skins_use_uniform_buffers = skins_use_uniform_buffers(&render_device.limits());
 
         let current_skin_byte_offset = skin_uniforms.skin_byte_offset(*entity);
@@ -4566,13 +4565,12 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetMeshBindGroup<I> {
             MorphIndices::Storage { .. } => {
                 current_morph_index = None;
                 prev_morph_index = None;
-                morph_bind_group_key =
-                    match mesh_slabs.and_then(|mesh_slabs| mesh_slabs.morph_target_slab_id) {
-                        Some(morph_target_slab_id) => {
-                            MeshMorphBindGroupKey::Storage((metadata_slab_id, morph_target_slab_id))
-                        }
-                        None => MeshMorphBindGroupKey::NoMorphTargets,
-                    };
+                morph_bind_group_key = match morph_target_slab_id {
+                    Some(morph_target_slab_id) => {
+                        MeshMorphBindGroupKey::Storage((metadata_slab_id, morph_target_slab_id))
+                    }
+                    None => MeshMorphBindGroupKey::NoMorphTargets,
+                };
             }
         };
 

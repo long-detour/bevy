@@ -13,6 +13,7 @@ use bevy_ecs::{
 use bevy_log::warn;
 use bevy_mesh::Indices;
 use bevy_shape::{Aabb2d, BoundingVolume};
+use core::hash::{Hash, Hasher};
 use glam::Vec4;
 use wgpu::{BufferUsages, DownlevelFlags, COPY_BUFFER_ALIGNMENT};
 
@@ -135,7 +136,7 @@ impl Slab<MeshSlabItem> {
 }
 
 /// The handle used to retrieve a single mesh allocation.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MeshAllocationKey {
     /// The ID of the mesh asset.
     pub mesh_id: AssetId<Mesh>,
@@ -148,6 +149,19 @@ impl MeshAllocationKey {
     /// class.
     pub fn new(mesh_id: AssetId<Mesh>, class: ElementClass) -> Self {
         Self { mesh_id, class }
+    }
+}
+
+/// Every draw looks up several of these. The asset's type is the same in all of them, so it's left out,
+/// and an index takes one step instead of three.
+impl Hash for MeshAllocationKey {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self.mesh_id {
+            AssetId::Index { index, .. } => state.write_u64(index.to_bits()),
+            AssetId::Uuid { uuid } => state.write_u128(uuid.as_u128()),
+        }
+        state.write_u8(self.class as u8);
     }
 }
 
@@ -350,6 +364,22 @@ impl MeshAllocator {
             #[cfg(feature = "morph")]
             morph_target_slab_id: self.mesh_id_to_morph_target_slab(mesh_id).cloned(),
         })
+    }
+
+    /// Like [`Self::mesh_slabs`], for when only the metadata and the morph targets matter: a draw needs
+    /// no more to choose its bind group.
+    pub fn mesh_metadata_and_morph_target_slabs(
+        &self,
+        mesh_id: &AssetId<Mesh>,
+    ) -> (Option<MeshSlabId>, Option<MeshSlabId>) {
+        #[cfg(feature = "morph")]
+        let morph_target_slab_id = self.mesh_id_to_morph_target_slab(mesh_id).cloned();
+        #[cfg(not(feature = "morph"))]
+        let morph_target_slab_id = None;
+        (
+            self.mesh_id_to_metadata_slab(mesh_id).cloned(),
+            morph_target_slab_id,
+        )
     }
 
     /// Returns the number of index allocations that this mesh allocator
