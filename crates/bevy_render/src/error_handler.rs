@@ -136,7 +136,14 @@ impl DeviceErrorHandler {
                 assert!(device_lost.lock().unwrap().replace((reason, str)).is_none());
             });
             device.on_uncaptured_error(Arc::new(move |e| {
-                bevy_log::error!("Caught rendering error: {e}");
+                // By itself it says little more than "Validation Error"; what's wrong is in its sources.
+                let mut text = e.to_string();
+                let mut source = core::error::Error::source(&e);
+                while let Some(inner) = source {
+                    text += &format!("\n  {inner}");
+                    source = inner.source();
+                }
+                bevy_log::error!("Caught rendering error: {text}");
                 uncaptured.lock().unwrap().get_or_insert(WgpuError::new(e));
             }));
         }

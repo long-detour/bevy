@@ -12,13 +12,14 @@ use bevy_reflect::prelude::*;
 use bevy_render::{
     extract_component::{ExtractComponent, ExtractComponentPlugin},
     render_phase::{sort_phase_system, AddRenderCommand, DrawFunctions, ViewSortedRenderPhases},
+    view::prepare_view_targets,
     ExtractSchedule, Render, RenderApp, RenderSystems,
 };
 pub use node::main_transmissive_pass_3d;
 pub use phase::Transmissive3d;
 pub use texture::ViewTransmissionTexture;
 
-use texture::prepare_core_3d_transmission_textures;
+use texture::{configure_transmission_depth, prepare_core_3d_transmission_textures};
 
 use crate::{DrawMaterial, MeshPipelineKey};
 
@@ -44,7 +45,12 @@ impl Plugin for ScreenSpaceTransmissionPlugin {
             .add_systems(ExtractSchedule, phase::extract_transmissive_camera_phases)
             .add_systems(
                 Render,
-                prepare_core_3d_transmission_textures.in_set(RenderSystems::PrepareResources),
+                (
+                    configure_transmission_depth
+                        .after(prepare_view_targets)
+                        .in_set(RenderSystems::PrepareViews),
+                    prepare_core_3d_transmission_textures.in_set(RenderSystems::PrepareResources),
+                ),
             )
             .add_systems(
                 Core3d,
@@ -86,6 +92,18 @@ pub struct ScreenSpaceTransmission {
     ///
     /// **Note:** You can get better-looking results at any quality level by enabling TAA. See: `TemporalAntiAliasPlugin`
     pub quality: ScreenSpaceTransmissionQuality,
+    /// Whether the depth of everything opaque is copied as well, for materials that march through
+    /// it: `view_transmission_depth_texture`, with the shader def `VIEW_TRANSMISSION_DEPTH`. Unlike
+    /// a depth prepass it draws nothing twice, and it has what vertex shaders and alpha to coverage
+    /// made of the scene. Defaults to `false`.
+    pub depth: bool,
+}
+
+impl ScreenSpaceTransmission {
+    /// Whether there's a copy of the depth: only together with one of the picture.
+    pub fn copies_depth(&self) -> bool {
+        self.depth && self.steps > 0
+    }
 }
 
 impl Default for ScreenSpaceTransmission {
@@ -93,6 +111,7 @@ impl Default for ScreenSpaceTransmission {
         Self {
             steps: 1,
             quality: Default::default(),
+            depth: false,
         }
     }
 }

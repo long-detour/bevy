@@ -501,6 +501,9 @@ pub fn check_views_need_specialization(
         if let Some(transmission) = transmission {
             view_key |= MeshPipelineKey::VIEW_TRANSMISSION_TEXTURE;
             view_key |= transmission.quality.pipeline_key();
+            if transmission.copies_depth() {
+                view_key |= MeshPipelineKey::VIEW_TRANSMISSION_DEPTH;
+            }
         }
         if !view_key_cache
             .get_mut(&view.retained_view_entity)
@@ -3128,7 +3131,8 @@ bitflags::bitflags! {
         const INVERT_CULLING                    = 1 << 22;
         const PREPASS_READS_MATERIAL            = 1 << 23;
         const CONTACT_SHADOWS                   = 1 << 24;
-        const LAST_FLAG                         = Self::CONTACT_SHADOWS.bits();
+        const VIEW_TRANSMISSION_DEPTH           = 1 << 25;
+        const LAST_FLAG                         = Self::VIEW_TRANSMISSION_DEPTH.bits();
 
         const ALL_PREPASS_BITS                  = Self::DEPTH_PREPASS.bits()
                                                 | Self::NORMAL_PREPASS.bits()
@@ -3697,6 +3701,9 @@ impl SpecializedMeshPipeline for MeshPipeline {
 
         if key.contains(MeshPipelineKey::VIEW_TRANSMISSION_TEXTURE) {
             shader_defs.push("VIEW_TRANSMISSION_TEXTURE".into());
+        }
+        if key.contains(MeshPipelineKey::VIEW_TRANSMISSION_DEPTH) {
+            shader_defs.push("VIEW_TRANSMISSION_DEPTH".into());
         }
 
         let blur_quality =

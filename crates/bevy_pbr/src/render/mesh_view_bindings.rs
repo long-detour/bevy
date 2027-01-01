@@ -100,6 +100,7 @@ bitflags::bitflags! {
         const DISTANCE_FOG                     = 1 << 14;
         const AREA_LIGHT_LUTS                  = 1 << 15;
         const VIEW_TRANSMISSION_TEXTURE        = 1 << 16;
+        const VIEW_TRANSMISSION_DEPTH          = 1 << 17;
     }
 }
 
@@ -182,6 +183,9 @@ impl From<MeshPipelineKey> for MeshPipelineViewLayoutKey {
         }
         if value.contains(MeshPipelineKey::VIEW_TRANSMISSION_TEXTURE) {
             result |= MeshPipelineViewLayoutKey::VIEW_TRANSMISSION_TEXTURE;
+        }
+        if value.contains(MeshPipelineKey::VIEW_TRANSMISSION_DEPTH) {
+            result |= MeshPipelineViewLayoutKey::VIEW_TRANSMISSION_DEPTH;
         }
 
         result
@@ -423,6 +427,14 @@ fn layout_entries(
             ),
             (25, sampler(SamplerBindingType::Filtering)),
         ));
+    }
+    if layout_key.contains(MeshPipelineViewLayoutKey::VIEW_TRANSMISSION_DEPTH) {
+        let depth = if layout_key.contains(MeshPipelineViewLayoutKey::MULTISAMPLED) {
+            texture_depth_2d_multisampled()
+        } else {
+            texture_depth_2d()
+        };
+        entries = entries.extend_with_indices(((39, depth),));
     }
 
     // OIT
@@ -669,7 +681,7 @@ pub fn prepare_mesh_view_bind_groups(
             Option<&ViewScreenSpaceReflectionsUniformOffset>,
             Option<&ViewContactShadowsUniformOffset>,
             Option<&OrderIndependentTransparencySettingsOffset>,
-            Has<ScreenSpaceTransmission>,
+            Option<&ScreenSpaceTransmission>,
         ),
     )>,
     (images, fallback_image, fallback_image_zero): (
@@ -739,7 +751,7 @@ pub fn prepare_mesh_view_bind_groups(
                 view_ssr_offset,
                 view_contact_shadows_offset,
                 view_oit_settings_offset,
-                has_transmission,
+                transmission,
             ),
         ) in &views
         {
@@ -866,7 +878,7 @@ pub fn prepare_mesh_view_bind_groups(
                 entries = entries.extend_with_indices(((17, ssao_view),));
             }
 
-            if has_transmission {
+            if transmission.is_some() {
                 layout_key |= MeshPipelineViewLayoutKey::VIEW_TRANSMISSION_TEXTURE;
                 let transmission_view = transmission_texture
                     .map(|transmission| &transmission.view)
@@ -876,6 +888,16 @@ pub fn prepare_mesh_view_bind_groups(
                     .unwrap_or(&fallback_image_zero.sampler);
                 entries = entries
                     .extend_with_indices(((24, transmission_view), (25, transmission_sampler)));
+            }
+            if transmission.is_some_and(ScreenSpaceTransmission::copies_depth) {
+                let Some(depth) =
+                    transmission_texture.and_then(|transmission| transmission.depth.as_ref())
+                else {
+                    // Nothing is drawn to a view without a size.
+                    continue;
+                };
+                layout_key |= MeshPipelineViewLayoutKey::VIEW_TRANSMISSION_DEPTH;
+                entries = entries.extend_with_indices(((39, &depth.default_view),));
             }
 
             // When using WebGL, we can't have a multisampled texture with `TEXTURE_BINDING`
