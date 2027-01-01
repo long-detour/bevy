@@ -675,7 +675,12 @@ impl PrepassPipeline {
                 ..default()
             },
             depth_stencil: Some(DepthStencilState {
-                format: CORE_3D_DEPTH_FORMAT,
+                // Only the sun's maps see orthographically and unclipped. A test: lamps' maps would need it too.
+                format: if mesh_key.contains(MeshPipelineKey::UNCLIPPED_DEPTH_ORTHO) {
+                    crate::CORE_3D_SHADOW_MAP_FORMAT
+                } else {
+                    CORE_3D_DEPTH_FORMAT
+                },
                 depth_write_enabled: Some(true),
                 depth_compare: Some(CompareFunction::GreaterEqual),
                 stencil: StencilState {
