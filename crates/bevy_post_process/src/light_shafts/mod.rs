@@ -95,6 +95,12 @@ pub struct LightShafts {
     /// The height in pixels at which shafts are worked out, or the view's if that's smaller.
     /// Lower is faster and softer. The default is 270.
     pub resolution: u32,
+    /// Whether the picture's alpha says how much of the shafts each pixel gets, from 0.0 to 1.0.
+    /// The default is `false`: all pixels get all of it.
+    ///
+    /// A pass that knows the depth can write it, so that the shafts don't lie over what's right in
+    /// front of the camera. Afterwards alpha is 1.0 everywhere.
+    pub share_in_alpha: bool,
 }
 
 impl Default for LightShafts {
@@ -108,6 +114,7 @@ impl Default for LightShafts {
             source_radius: 1.0,
             length: 0.7,
             resolution: 270,
+            share_in_alpha: false,
         }
     }
 }
@@ -124,8 +131,7 @@ pub struct LightShaftsUniforms {
     max_brightness: f32,
     source_radius: f32,
     length: f32,
-    // Keeps the size a multiple of 16 bytes, for WebGL 2.
-    padding: f32,
+    share_in_alpha: f32,
 }
 
 /// Where a light infinitely far away in `direction` appears in the view, in UV: (0, 0) is the top
@@ -196,7 +202,7 @@ impl ExtractComponent<RenderApp> for LightShafts {
             max_brightness: shafts.max_brightness.max(0.0),
             source_radius: shafts.source_radius.max(1e-4),
             length: shafts.length.clamp(0.0, 0.99),
-            padding: 0.0,
+            share_in_alpha: f32::from(shafts.share_in_alpha),
         };
         Some((shafts.clone(), uniforms))
     }

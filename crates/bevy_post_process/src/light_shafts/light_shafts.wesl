@@ -20,8 +20,8 @@ struct LightShaftsUniforms {
     max_brightness: f32,
     source_radius: f32,
     length: f32,
-    // Keeps the size a multiple of 16 bytes, for WebGL 2.
-    padding: f32,
+    // 1 if the picture's alpha says how much of the shafts a pixel gets, else 0.
+    share_in_alpha: f32,
 };
 
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
@@ -97,5 +97,6 @@ fn composite(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let shafts = textureSampleLevel(input_texture, input_sampler, in_view, 0.0).rgb;
     // As in a "screen" blend, what's bright already gets less, or the sky would wash out.
     let room = 1.0 - clamp(max(color.r, max(color.g, color.b)), 0.0, 1.0);
-    return vec4<f32>(color.rgb + shafts * uniforms.color.rgb * (room * f32(inside)), color.a);
+    return vec4<f32>(color.rgb + shafts * uniforms.color.rgb * (room * f32(inside) * mix(1.0, color.a, uniforms.share_in_alpha)),
+        mix(color.a, 1.0, uniforms.share_in_alpha));
 }
