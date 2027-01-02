@@ -212,6 +212,12 @@ pub struct Opaque3d {
 /// multi-draw is in use.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Opaque3dBatchSetKey {
+    /// Whether it has holes, as with `AlphaMode::AlphaToCoverage`. The bins are sorted by this key, so
+    /// this comes first in it: all that's solid is drawn before. What's hidden behind it is then never
+    /// shaded, and a tile-based GPU can put off shading the solid surfaces until it knows which are seen.
+    /// Otherwise the order would be that in which the pipelines happened to be made.
+    pub has_holes: bool,
+
     /// The identifier of the render pipeline.
     pub pipeline: CachedRenderPipelineId,
 

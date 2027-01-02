@@ -1362,6 +1362,7 @@ pub fn queue_material_meshes(
                         continue;
                     };
                     let batch_set_key = Opaque3dBatchSetKey {
+                        has_holes: material.properties.alpha_mode == AlphaMode::AlphaToCoverage,
                         pipeline: pipeline_id,
                         draw_function,
                         material_bind_group_index: Some(material.binding.group.0),
