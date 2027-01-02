@@ -224,6 +224,10 @@ impl<ShaderModule, RenderDevice> ShaderCache<ShaderModule, RenderDevice> {
                                 imports: true,
                                 condcomp: true,
                                 visibility: false,
+                                // These only find mistakes, and change nothing in what comes out. In the
+                                // browser they'd hold up every start: a shader is made from all its files for
+                                // each way it's used, and the browser checks it once more itself.
+                                validate: cfg!(not(target_arch = "wasm32")),
                                 ..Default::default()
                             };
 
