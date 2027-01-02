@@ -3495,7 +3495,15 @@ impl SpecializedMeshPipeline for MeshPipeline {
             bind_group_layout.binding_array_layout.clone(),
         ];
 
-        if key.msaa_samples() > 1 {
+        // Only the prepass textures are read differently. Without them, a view with MSAA and one without
+        // it, such as a mirror, share their shader modules.
+        if key.msaa_samples() > 1
+            && key.intersects(
+                MeshPipelineKey::DEPTH_PREPASS
+                    | MeshPipelineKey::NORMAL_PREPASS
+                    | MeshPipelineKey::MOTION_VECTOR_PREPASS,
+            )
+        {
             shader_defs.push("MULTISAMPLED".into());
         };
 
