@@ -36,6 +36,21 @@ pub(crate) fn wesl_module_path(import_path: &ShaderImport) -> Option<wesl::synta
     }
 }
 
+/// What a declaration at module scope is called, if it has a name.
+fn declared_name(declaration: &wesl::syntax::GlobalDeclaration) -> Option<String> {
+    use wesl::syntax::GlobalDeclaration::{
+        Compound, ConstAssert, Declaration, Function, Struct, TypeAlias, Void,
+    };
+    let ident = match declaration {
+        Declaration(one) => &one.ident,
+        TypeAlias(one) => &one.ident,
+        Struct(one) => &one.ident,
+        Function(one) => &one.ident,
+        Void | ConstAssert(_) | Compound(_) => return None,
+    };
+    Some(ident.to_string())
+}
+
 fn is_module_not_found(error: &wesl::Error) -> bool {
     match error {
         wesl::Error::ResolveError(wesl::error::ResolveError::ModuleNotFound(..))
@@ -290,7 +305,7 @@ impl<ShaderModule, RenderDevice> ShaderCache<ShaderModule, RenderDevice> {
                                 &constants_source,
                             );
 
-                            let compiled =
+                            let mut compiled =
                                 wesl::compile(&module_path, &compiler_options, &shader_resolver)
                                     .map_err(|error| {
                                         // We use render_plain to avoid rendering ANSI codes
@@ -331,6 +346,13 @@ impl<ShaderModule, RenderDevice> ShaderCache<ShaderModule, RenderDevice> {
                                 }
                             }
 
+                            // Modules come out of a hash map, so their order is another one each time.
+                            // A browser or a driver knows a shader it has compiled before by its text.
+                            // At module scope WGSL takes declarations in any order.
+                            compiled
+                                .syntax
+                                .global_declarations
+                                .sort_by_cached_key(|declaration| declared_name(declaration));
                             ShaderCacheSource::Wgsl(compiled.to_string())
                         } else {
                             return Err(ShaderCacheError::ProcessShaderError(format!(
@@ -576,6 +598,21 @@ mod tests {
         assert!(cache.set_shader(lighting_id, lighting).contains(&0));
         let _ = cache.get(0, root_id, &[ShaderDefVal::Bool("BRIGHT".into(), true)]);
         assert!(cache.set_shader(maths_id, maths).contains(&0));
+    }
+
+    #[test]
+    fn the_same_shader_has_the_same_text() {
+        let text = || {
+            let mut cache = test_cache();
+            let (_, _, root_id) = set_test_shaders(&mut cache);
+            cache
+                .get(0, root_id, &[ShaderDefVal::Bool("BRIGHT".into(), true)])
+                .unwrap()
+        };
+        let first = text();
+        for _ in 0..20 {
+            assert_eq!(first, text());
+        }
     }
 
     #[test]
